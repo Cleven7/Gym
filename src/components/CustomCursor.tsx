@@ -10,9 +10,9 @@ export function CustomCursor() {
   useEffect(() => {
     const fine = window.matchMedia("(pointer: fine)").matches;
     if (!fine) return;
-    setEnabled(true);
 
     const onMove = (e: MouseEvent) => {
+      setEnabled(true);
       setPos({ x: e.clientX, y: e.clientY });
       const target = e.target as HTMLElement | null;
       const isInteractive = Boolean(target?.closest("a, button, input, select, textarea"));

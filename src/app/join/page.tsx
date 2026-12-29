@@ -18,6 +18,7 @@ function JoinWizard() {
   const [waiver, setWaiver] = useState<Waiver | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [isMinor, setIsMinor] = useState(false);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -41,9 +42,6 @@ function JoinWizard() {
         setWaiver(data.waiver ?? null);
       });
   }, []);
-
-  const isMinor =
-    form.dob && (Date.now() - new Date(form.dob).getTime()) / (365.25 * 86400000) < 18;
 
   async function handleCompleteRegistration(e: React.FormEvent) {
     e.preventDefault();
@@ -145,7 +143,14 @@ function JoinWizard() {
               <input
                 type="date"
                 value={form.dob}
-                onChange={(e) => setForm({ ...form, dob: e.target.value })}
+                onChange={(e) => {
+                  const dobVal = e.target.value;
+                  setForm({ ...form, dob: dobVal });
+                  setIsMinor(
+                    Boolean(dobVal) &&
+                      (Date.now() - new Date(dobVal).getTime()) / (365.25 * 86400000) < 18
+                  );
+                }}
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-sm text-white"
               />
             </div>

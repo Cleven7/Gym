@@ -56,7 +56,10 @@ function PortalContent() {
   }, [router]);
 
   useEffect(() => {
-    loadSummary();
+    const t = setTimeout(() => {
+      void loadSummary();
+    }, 0);
+    return () => clearTimeout(t);
   }, [loadSummary]);
 
   function handleOpenScanLink(e: React.FormEvent) {

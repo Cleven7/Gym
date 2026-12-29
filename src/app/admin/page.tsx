@@ -139,8 +139,11 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    loadOverview();
-    loadKioskQr();
+    const t = setTimeout(() => {
+      void loadOverview();
+      void loadKioskQr();
+    }, 0);
+    return () => clearTimeout(t);
   }, [loadOverview, loadKioskQr]);
 
   useEffect(() => {
