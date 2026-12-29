@@ -111,7 +111,9 @@ export interface GymStoreData {
   auditLogs: AuditLogRecord[];
 }
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const DATA_DIR = process.env.VERCEL
+  ? path.join("/tmp", "pulseforge-data")
+  : path.join(process.cwd(), ".data");
 const STORE_PATH = path.join(DATA_DIR, "gym-store-v3.json");
 
 function buildInitialSeed(): GymStoreData {
