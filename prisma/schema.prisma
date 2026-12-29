@@ -1,0 +1,424 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  OWNER
+  MANAGER
+  FRONT_DESK
+  TRAINER
+  MEMBER
+}
+
+enum MemberStatus {
+  PENDING
+  ACTIVE
+  FROZEN
+  PAST_DUE
+  SUSPENDED
+  CANCELLED
+}
+
+enum BillingCycle {
+  MONTHLY
+  QUARTERLY
+  ANNUAL
+  DAY_PASS
+}
+
+enum SubscriptionStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  PAST_DUE
+  FROZEN
+  CANCEL_SCHEDULED
+  CANCELLED
+  EXPIRED
+  SUSPENDED
+}
+
+enum GatewayProvider {
+  RAZORPAY
+  OFFLINE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+  UNCOLLECTIBLE
+}
+
+enum PaymentMethod {
+  UPI_AUTOPAY
+  CARD
+  UPI
+  CASH
+  POS
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum LedgerEntryType {
+  CHARGE
+  PAYMENT
+  REFUND
+  CREDIT_NOTE
+}
+
+enum CheckInMethod {
+  QR_DYNAMIC
+  MANUAL_OVERRIDE
+}
+
+enum CheckInResult {
+  GRANTED
+  DENIED
+}
+
+enum BookingStatus {
+  CONFIRMED
+  WAITLISTED
+  CANCELLED
+  ATTENDED
+}
+
+enum LeadStage {
+  NEW
+  CONTACTED
+  TRIAL_BOOKED
+  CONVERTED
+  LOST
+}
+
+model Branch {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  address   String
+  city      String
+  timezone  String   @default("Asia/Kolkata")
+  currency  String   @default("INR")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  members       MemberProfile[]
+  staff         StaffProfile[]
+  plans         MembershipPlan[]
+  classSessions ClassSession[]
+  checkIns      CheckIn[]
+  leads         Lead[]
+}
+
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String    @unique
+  phone           String?
+  fullName        String
+  passwordHash    String
+  role            UserRole  @default(MEMBER)
+  marketingOptIn  Boolean   @default(false)
+  emailVerifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  memberProfile MemberProfile?
+  staffProfile  StaffProfile?
+  auditLogs     AuditLog[]
+}
+
+model MemberProfile {
+  id             String       @id @default(uuid()) @db.Uuid
+  userId         String       @unique @db.Uuid
+  homeBranchId   String       @db.Uuid
+  memberCode     String       @unique
+  dob            DateTime?    @db.Date
+  emergencyName  String?
+  emergencyPhone String?
+  fitnessGoals   Json?
+  status         MemberStatus @default(PENDING)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  homeBranch       Branch            @relation(fields: [homeBranchId], references: [id])
+  subscriptions    Subscription[]
+  invoices         Invoice[]
+  ledgerEntries    LedgerEntry[]
+  waiverSignatures WaiverSignature[]
+  checkIns         CheckIn[]
+  classBookings    ClassBooking[]
+  convertedFrom    Lead?             @relation("LeadToMember")
+
+  @@index([homeBranchId, status])
+}
+
+model StaffProfile {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @db.Uuid
+  branchId    String   @db.Uuid
+  title       String
+  bio         String?
+  specialties String[]
+  createdAt   DateTime @default(now())
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch        Branch         @relation(fields: [branchId], references: [id])
+  classSessions ClassSession[]
+  assignedLeads Lead[]
+}
+
+model MembershipPlan {
+  id                   String       @id @default(uuid()) @db.Uuid
+  branchId             String       @db.Uuid
+  name                 String
+  slug                 String       @unique
+  description          String
+  billingCycle         BillingCycle
+  pricePaise           Int
+  initiationFeePaise   Int          @default(0)
+  classCreditsPerCycle Int?
+  features             String[]
+  autoRenew            Boolean      @default(true)
+  isPublic             Boolean      @default(true)
+  isActive             Boolean      @default(true)
+  createdAt            DateTime     @default(now())
+
+  branch        Branch         @relation(fields: [branchId], references: [id])
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  memberId           String             @db.Uuid
+  planId             String             @db.Uuid
+  gatewayProvider    GatewayProvider    @default(RAZORPAY)
+  gatewaySubId       String?            @unique
+  status             SubscriptionStatus @default(PENDING_PAYMENT)
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean            @default(false)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  member   MemberProfile        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  plan     MembershipPlan       @relation(fields: [planId], references: [id])
+  freezes  SubscriptionFreeze[]
+  invoices Invoice[]
+
+  @@index([memberId, status, currentPeriodEnd])
+}
+
+model SubscriptionFreeze {
+  id             String   @id @default(uuid()) @db.Uuid
+  subscriptionId String   @db.Uuid
+  startDate      DateTime @db.Date
+  endDate        DateTime @db.Date
+  reason         String
+  approvedById   String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+}
+
+model Invoice {
+  id             String        @id @default(uuid()) @db.Uuid
+  memberId       String        @db.Uuid
+  subscriptionId String?       @db.Uuid
+  invoiceNumber  String        @unique
+  subtotalPaise  Int
+  taxPaise       Int           @default(0)
+  discountPaise  Int           @default(0)
+  totalPaise     Int
+  status         InvoiceStatus @default(OPEN)
+  dueAt          DateTime
+  createdAt      DateTime      @default(now())
+
+  member        MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  subscription  Subscription? @relation(fields: [subscriptionId], references: [id])
+  payments      Payment[]
+  ledgerEntries LedgerEntry[]
+
+  @@index([status, dueAt])
+}
+
+model Payment {
+  id                String          @id @default(uuid()) @db.Uuid
+  invoiceId         String          @db.Uuid
+  amountPaise       Int
+  method            PaymentMethod
+  provider          GatewayProvider
+  providerPaymentId String?         @unique
+  status            PaymentStatus   @default(PENDING)
+  paidAt            DateTime?
+  createdAt         DateTime        @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+model LedgerEntry {
+  id        String          @id @default(uuid()) @db.Uuid
+  memberId  String          @db.Uuid
+  invoiceId String?         @db.Uuid
+  entryType LedgerEntryType
+  amountPaise Int
+  note      String
+  createdAt DateTime        @default(now())
+
+  member  MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  invoice Invoice?      @relation(fields: [invoiceId], references: [id])
+}
+
+model WebhookInboxEvent {
+  id              String    @id @default(uuid()) @db.Uuid
+  provider        String
+  providerEventId String    @unique
+  eventType       String
+  payload         Json
+  status          String    @default("PENDING")
+  attempts        Int       @default(0)
+  receivedAt      DateTime  @default(now())
+  processedAt     DateTime?
+}
+
+model WaiverTemplate {
+  id         String          @id @default(uuid()) @db.Uuid
+  name       String
+  isRequired Boolean         @default(true)
+  createdAt  DateTime        @default(now())
+  versions   WaiverVersion[]
+}
+
+model WaiverVersion {
+  id            String   @id @default(uuid()) @db.Uuid
+  templateId    String   @db.Uuid
+  versionNumber Int
+  bodyMarkdown  String
+  contentSha256 String
+  publishedAt   DateTime @default(now())
+
+  template   WaiverTemplate    @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  signatures WaiverSignature[]
+
+  @@unique([templateId, versionNumber])
+}
+
+model WaiverSignature {
+  id               String   @id @default(uuid()) @db.Uuid
+  memberId         String   @db.Uuid
+  waiverVersionId  String   @db.Uuid
+  guardianName     String?
+  parqFlagged      Boolean  @default(false)
+  signatureType    String
+  signatureDataUrl String
+  ipAddress        String
+  userAgent        String
+  signedAt         DateTime @default(now())
+
+  member        MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  waiverVersion WaiverVersion @relation(fields: [waiverVersionId], references: [id])
+}
+
+model CheckIn {
+  id                String        @id @default(uuid()) @db.Uuid
+  memberId          String        @db.Uuid
+  branchId          String        @db.Uuid
+  method            CheckInMethod
+  result            CheckInResult
+  denialReason      String?
+  overrideByStaffId String?       @db.Uuid
+  scannedAt         DateTime      @default(now())
+
+  member MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  branch Branch        @relation(fields: [branchId], references: [id])
+
+  @@index([memberId, scannedAt(sort: Desc)])
+  @@index([branchId, scannedAt(sort: Desc)])
+}
+
+model ClassType {
+  id              String         @id @default(uuid()) @db.Uuid
+  name            String
+  description     String
+  durationMinutes Int            @default(60)
+  defaultCapacity Int            @default(20)
+  intensity       String         @default("Intermediate")
+  sessions        ClassSession[]
+}
+
+model ClassSession {
+  id          String   @id @default(uuid()) @db.Uuid
+  branchId    String   @db.Uuid
+  classTypeId String   @db.Uuid
+  trainerId   String   @db.Uuid
+  roomName    String
+  startsAt    DateTime
+  endsAt      DateTime
+  capacity    Int
+  status      String   @default("SCHEDULED")
+
+  branch    Branch         @relation(fields: [branchId], references: [id])
+  classType ClassType      @relation(fields: [classTypeId], references: [id])
+  trainer   StaffProfile   @relation(fields: [trainerId], references: [id])
+  bookings  ClassBooking[]
+
+  @@index([branchId, startsAt])
+}
+
+model ClassBooking {
+  id               String        @id @default(uuid()) @db.Uuid
+  classSessionId   String        @db.Uuid
+  memberId         String        @db.Uuid
+  status           BookingStatus @default(CONFIRMED)
+  waitlistPosition Int?
+  bookedAt         DateTime      @default(now())
+
+  classSession ClassSession  @relation(fields: [classSessionId], references: [id], onDelete: Cascade)
+  member       MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([classSessionId, memberId])
+  @@index([classSessionId, status, waitlistPosition])
+}
+
+model Lead {
+  id                String    @id @default(uuid()) @db.Uuid
+  branchId          String    @db.Uuid
+  fullName          String
+  email             String
+  phone             String
+  source            String    @default("WEBSITE")
+  stage             LeadStage @default(NEW)
+  notes             String?
+  assignedStaffId   String?   @db.Uuid
+  convertedMemberId String?   @unique @db.Uuid
+  createdAt         DateTime  @default(now())
+
+  branch          Branch         @relation(fields: [branchId], references: [id])
+  assignedStaff   StaffProfile?  @relation(fields: [assignedStaffId], references: [id])
+  convertedMember MemberProfile? @relation("LeadToMember", fields: [convertedMemberId], references: [id])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String   @db.Uuid
+  action      String
+  entityType  String
+  entityId    String
+  diff        Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  actor User @relation(fields: [actorUserId], references: [id])
+
+  @@index([createdAt(sort: Desc)])
+}
